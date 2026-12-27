@@ -58,3 +58,32 @@ WHERE (e.title, u.email) IN (
                              ('Мастер-класс: Git без боли', 'anna@web-ois.local')
     )
 ORDER BY e.id, u.id;
+
+-- Теги
+INSERT INTO tags (name) VALUES
+    ('лекция'),
+    ('IT'),
+    ('турнир'),
+    ('кино');
+
+-- Расстановка тегов
+INSERT INTO event_tags (event_id, tag_id)
+SELECT e.id, t.id
+FROM events e, tags t
+WHERE (e.title = 'Как устроен поиск Яндекса' AND t.name IN ('лекция', 'IT'))
+   OR (e.title = 'Мастер-класс: Git без боли' AND t.name = 'IT')
+   OR (e.title = 'Турнир по шахматам' AND t.name = 'турнир')
+   OR (e.title = 'Кино: «Сталкер»' AND t.name = 'кино');
+
+-- Отзывы
+INSERT INTO reviews (event_id, user_id, rating, text)
+SELECT e.id, u.id, 5, 'Отличная лекция'
+FROM events e, users u
+WHERE e.title = 'Как устроен поиск Яндекса'
+  AND u.email = 'anna@web-ois.local';
+
+INSERT INTO reviews (event_id, user_id, rating, text)
+SELECT e.id, u.id, 4, 'Полезно'
+FROM events e, users u
+WHERE e.title = 'Как устроен поиск Яндекса'
+  AND u.email = 'boris@web-ois.local';

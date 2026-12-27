@@ -6,6 +6,18 @@ app = FastAPI(
     version="0.1.0"
 )
 
+CLUBS = [
+    {"id": 1, "name": "IT-клуб", "description": "Практические занятия по разработке и поиску"},
+    {"id": 2, "name": "Шахматный клуб", "description": "Турниры и разборы партий по вторникам"},
+    {"id": 3, "name": "Клуб настольных игр", "description": "Встречи и игры в клубе"},
+]
+
+ROOMS = [
+    {"id": 1, "name": "Аудитория 203", "building": "Главный корпус", "capacity": 40},
+    {"id": 2, "name": "Аудитория 311", "building": "Главный корпус", "capacity": 25},
+    {"id": 3, "name": "Коворкинг", "building": "Корпус 3", "capacity": 12},
+]
+
 EVENTS = [
     {"id": 1, "title": "Как устроен поиск Яндекса", "club": "IT-клуб", "room": "Аудитория 203"},
     {"id": 2, "title": "Турнир по шахматам", "club": "Шахматный клуб", "room": "Аудитория 311"}
@@ -25,3 +37,18 @@ def get_event(event_id: int):
         if event["id"] == event_id:
             return event
     raise HTTPException(status_code=404, detail="Мероприятие не найдено")
+
+@app.get("/api/clubs")
+def list_clubs():
+    return CLUBS
+
+@app.get("/api/clubs/{club_id}")
+def get_club(club_id: int):
+    for club in CLUBS:
+        if club["id"] == club_id:
+            return club
+    raise HTTPException(status_code=404, detail=f"Клуб с id={club_id} не найден")
+
+@app.get("/api/rooms")
+def list_rooms():
+    return ROOMS

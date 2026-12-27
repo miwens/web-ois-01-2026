@@ -49,7 +49,7 @@ class EventUpdate(BaseModel):
 
 class EventRead(EventBase):
     id: int
-
+    free_seats: int = 0
 
 class EventPage(BaseModel):
     items: list[EventRead]

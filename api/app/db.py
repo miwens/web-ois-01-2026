@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 DATABASE_URL = os.environ.get(
-    "DATABASE_URL", "postgresql+psycopg://webois:webois@localhost:5433/webois"
+    "DATABASE_URL", "postgresql+psycopg://webois:webois@db:5432/webois"
 )
 
 engine = create_engine(DATABASE_URL, echo=os.environ.get("SQL_ECHO") == "1")

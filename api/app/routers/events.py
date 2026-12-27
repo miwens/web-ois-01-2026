@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import SessionDep, violated_constraint
-from app.models import Club, Event, Room
+from app.models import Club, Event, Registration, Room
 from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
@@ -46,7 +46,7 @@ def check_business_rules(session: Session, data: dict, event_id: int | None = No
         Event.status.in_(ACTIVE),
         Event.starts_at < data["ends_at"],
         Event.ends_at > data["starts_at"],
-        )
+    )
     if event_id is not None:
         query = query.where(Event.id != event_id)
     other = session.scalars(query.limit(1)).first()
@@ -94,12 +94,37 @@ def list_events(
     items = session.scalars(
         query.order_by(Event.starts_at, Event.id).offset((page - 1) * size).limit(size)
     ).all()
-    return {"items": items, "total": total, "page": page, "size": size}
+
+    counts: dict[int, int] = {}
+    if items:
+        ids = [e.id for e in items]
+        rows = session.execute(
+            select(Registration.event_id, func.count(Registration.id))
+            .where(Registration.event_id.in_(ids), Registration.status == "active")
+            .group_by(Registration.event_id)
+        ).all()
+        counts = {event_id: count for event_id, count in rows}
+
+    result = []
+    for e in items:
+        item = EventRead.model_validate(e, from_attributes=True)
+        item.free_seats = e.capacity - counts.get(e.id, 0)
+        result.append(item)
+
+    return {"items": result, "total": total, "page": page, "size": size}
 
 
 @router.get("/{event_id}", response_model=EventRead, responses=NOT_FOUND, summary="Одно мероприятие")
 def get_event(event_id: int, session: SessionDep):
-    return get_event_or_404(session, event_id)
+    event = get_event_or_404(session, event_id)
+    count = session.scalar(
+        select(func.count(Registration.id)).where(
+            Registration.event_id == event_id, Registration.status == "active"
+        )
+    )
+    item = EventRead.model_validate(event, from_attributes=True)
+    item.free_seats = event.capacity - count
+    return item
 
 
 @router.post(
@@ -154,4 +179,31 @@ def update_event(event_id: int, payload: EventUpdate, session: SessionDep):
 )
 def delete_event(event_id: int, session: SessionDep):
     session.delete(get_event_or_404(session, event_id))
+    session.commit()
+
+
+@router.delete(
+    "/{event_id}/registrations/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {"model": ErrorResponse, "description": "Активная запись не найдена"},
+        409: {"model": ErrorResponse, "description": "Мероприятие уже началось"},
+    },
+    summary="Отменить запись",
+)
+def cancel_registration(event_id: int, user_id: int, session: SessionDep):
+    """BR-5: отменить запись можно до начала мероприятия; место освобождается сразу."""
+    event = get_event_or_404(session, event_id)
+    reg = session.scalars(
+        select(Registration).where(
+            Registration.event_id == event_id,
+            Registration.user_id == user_id,
+            Registration.status == "active",
+        )
+    ).first()
+    if reg is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Активная запись не найдена")
+    if event.starts_at <= datetime.now(TOMSK):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Мероприятие уже началось")
+    reg.status = "cancelled"
     session.commit()

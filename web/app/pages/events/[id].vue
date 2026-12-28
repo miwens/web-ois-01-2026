@@ -3,6 +3,7 @@ import type { EventItem } from '~/types/api'
 
 const route = useRoute()
 const config = useRuntimeConfig()
+const user = useUser()
 
 const { data: event, error, refresh } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`)
 
@@ -16,18 +17,26 @@ if (error.value) {
   })
 }
 
-const STATUS: Record<string, string> = {
-  pending: 'На модерации',
-  rejected: 'Отклонено',
-  cancelled: 'Отменено',
-}
+const canManage = computed(() => {
+  if (!user.value || !event.value) return false
+  if (user.value.role === 'admin') return true
+  return user.value.role === 'organizer'
+    && user.value.clubs?.some(c => c.id === event.value!.club_id)
+})
+
+const participants = ref<Array<{ user_id: number; full_name: string; created_at: string }>>([])
+
+onMounted(async () => {
+  if (!canManage.value) return
+  participants.value = await $fetch(`/bff/events/${event.value!.id}/participants`)
+})
 
 const when = computed(() =>
-    event.value ? `${formatDate(event.value.starts_at)}, ${formatTimeRange(event.value.starts_at, event.value.ends_at)}` : '',
+  event.value ? `${formatDate(event.value.starts_at)}, ${formatTimeRange(event.value.starts_at, event.value.ends_at)}` : '',
 )
 
 const description = computed(() =>
-    event.value ? `${when.value}, ${event.value.room.name}. ${event.value.description}` : '',
+  event.value ? `${when.value}, ${event.value.room.name}. ${event.value.description}` : '',
 )
 
 useSeoMeta({
@@ -66,5 +75,18 @@ useSeoMeta({
     <p class="event__description">{{ event.description }}</p>
 
     <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
+
+    <p v-if="canManage">
+      <NuxtLink :to="`/events/${event.id}/edit`" class="button">Изменить</NuxtLink>
+    </p>
+
+    <section v-if="canManage" class="participants">
+      <h2>Участники ({{ participants.length }})</h2>
+      <ul>
+        <li v-for="p in participants" :key="p.user_id">
+          {{ p.full_name }} — {{ formatDate(p.created_at) }}
+        </li>
+      </ul>
+    </section>
   </article>
 </template>

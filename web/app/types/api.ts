@@ -37,7 +37,7 @@ export interface User {
   email: string
   full_name: string
   role: 'student' | 'organizer' | 'admin'
-  clubs: Club[]
+  clubs?: Club[]
 }
 
 export interface MyRegistration {
@@ -49,3 +49,4 @@ export interface MyRegistration {
   club: Club
   room: Room
 }
+

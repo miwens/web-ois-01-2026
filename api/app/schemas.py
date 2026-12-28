@@ -1,4 +1,5 @@
 from pydantic import AwareDatetime, BaseModel, EmailStr, Field, model_validator, ConfigDict
+from datetime import datetime
 
 
 class Club(BaseModel):
@@ -93,3 +94,9 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(examples=["new.student@tsu.ru"])
     password: str = Field(examples=["correct password"])
+
+class MyRegistration(BaseModel):
+    event_id: int
+    title: str
+    starts_at: datetime
+    room: str

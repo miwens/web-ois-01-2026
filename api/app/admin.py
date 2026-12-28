@@ -4,15 +4,16 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI
 from sqladmin import Admin, ModelView, action
-from sqladmin.audit import LoggingAuditBackend
+from sqladmin.audit import AuditBackend, AuditEntry, LoggingAuditBackend
 from sqladmin.authentication import AuthenticationBackend, get_current_user_id
+from sqladmin.flash import Flash
 from sqlalchemy import func, select
 from starlette.requests import Request
 from starlette.responses import RedirectResponse
 from wtforms import SelectField
 
 from app.db import SessionLocal, engine
-from app.models import AuthSession, Club, Event, Registration, Room, User
+from app.models import AuditLog, AuthSession, Club, Event, Registration, Room, User
 from app.security import SESSION_TTL, new_session_token, token_digest, verify_password
 
 SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-not-a-secret")
@@ -29,6 +30,17 @@ ROLES = [("student", "студент"), ("organizer", "организатор"),
 audit_log = logging.getLogger("sqladmin.audit")
 audit_log.setLevel(logging.INFO)
 audit_log.addHandler(logging.StreamHandler())
+
+
+def _jsonable(value):
+    """Преобразует datetime (и вложенные структуры) в JSON-сериализуемый вид."""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return value
 
 
 class AdminAuth(AuthenticationBackend):
@@ -75,9 +87,43 @@ class AdminAuth(AuthenticationBackend):
                 select(AuthSession).where(
                     AuthSession.token_hash == token_digest(token),
                     AuthSession.expires_at > datetime.now(timezone.utc),
-                    )
+                )
             ).first()
             return auth is not None and auth.user.is_active and auth.user.role == "admin"
+
+
+class DbAuditBackend(AuditBackend):
+    async def log(self, entry: AuditEntry, request: Request) -> None:
+        with SessionLocal() as session:
+            session.add(
+                AuditLog(
+                    user_id=get_current_user_id(request),
+                    action=entry.action,
+                    identity=entry.identity,
+                    object_id=entry.pk,
+                    changes=_jsonable(entry.changes) if entry.changes is not None else None,
+                    created_at=entry.timestamp,
+                )
+            )
+            session.commit()
+
+
+class AuditLogAdmin(ModelView, model=AuditLog):
+    name = "Журнал"
+    name_plural = "Журнал"
+    icon = "fa-solid fa-clipboard-list"
+    can_create = False
+    can_edit = False
+    can_delete = False
+    column_list = [
+        AuditLog.created_at,
+        AuditLog.user_id,
+        AuditLog.action,
+        AuditLog.identity,
+        AuditLog.object_id,
+        AuditLog.changes,
+    ]
+    column_default_sort = [(AuditLog.created_at, True)]  # новые сверху
 
 
 class EventAdmin(ModelView, model=Event):
@@ -110,16 +156,30 @@ class EventAdmin(ModelView, model=Event):
 
     async def _set_status(self, request: Request, new_status: str) -> RedirectResponse:
         pks = [pk for pk in request.query_params.get("pks", "").split(",") if pk]
+        errors = []
         with SessionLocal() as session:
             for pk in pks:
                 event = session.get(Event, int(pk))
                 if event is not None and event.status == "pending":
+                    if new_status == "rejected" and not (event.reject_reason or "").strip():
+                        errors.append(pk)
+                        continue
                     event.status = new_status
-                    audit_log.info(
-                        "audit action=%s identity=event pk=%s user_id=%s",
-                        new_status, pk, get_current_user_id(request),
+                    session.add(
+                        AuditLog(
+                            user_id=get_current_user_id(request),
+                            action=new_status,
+                            identity="event",
+                            object_id=pk,
+                            changes=_jsonable({"status": new_status}),
+                        )
                     )
             session.commit()
+        if errors:
+            Flash.error(
+                request,
+                f"Не указана причина отклонения для мероприятий: {', '.join(errors)}",
+            )
         return RedirectResponse(request.url_for("admin:list", identity=self.identity), status_code=302)
 
     @action(name="publish", label="Опубликовать", confirmation_message="Опубликовать выбранные мероприятия?")
@@ -175,8 +235,8 @@ def setup_admin(app: FastAPI) -> Admin:
         engine,
         title="WEB-ОИС: администрирование",
         authentication_backend=AdminAuth(secret_key=SECRET_KEY),
-        audit_backend=LoggingAuditBackend(),
+        audit_backend=DbAuditBackend(),
     )
-    for view in (EventAdmin, ClubAdmin, RoomAdmin, UserAdmin, RegistrationAdmin):
+    for view in (EventAdmin, ClubAdmin, RoomAdmin, UserAdmin, RegistrationAdmin, AuditLogAdmin):
         admin.add_view(view)
     return admin

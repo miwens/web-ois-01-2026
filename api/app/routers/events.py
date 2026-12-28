@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, ensure_can_manage
 from app.db import SessionDep, violated_constraint
-from app.models import Club, Event, Room
+from app.models import Club, Event, Registration, Room
 from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
@@ -158,4 +158,31 @@ def delete_event(event_id: int, user: CurrentUser, session: SessionDep):
     event = get_event_or_404(session, event_id)
     ensure_can_manage(user, event.club)
     session.delete(event)
+    session.commit()
+
+@router.delete(
+    "/{event_id}/registrations/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        401: {"model": ErrorResponse, "description": "Не выполнен вход"},
+        404: {"model": ErrorResponse, "description": "Активная запись не найдена"},
+        409: {"model": ErrorResponse, "description": "Мероприятие уже началось"},
+    },
+    summary="Отменить свою запись",
+)
+def cancel_my_registration(event_id: int, user: CurrentUser, session: SessionDep):
+    """BR-5: отменить запись можно до начала мероприятия."""
+    event = get_event_or_404(session, event_id)
+    reg = session.scalars(
+        select(Registration).where(
+            Registration.event_id == event_id,
+            Registration.user_id == user.id,
+            Registration.status == "active",
+        )
+    ).first()
+    if reg is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Активная запись не найдена")
+    if event.starts_at <= datetime.now(TOMSK):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Мероприятие уже началось")
+    reg.status = "cancelled"
     session.commit()

@@ -8,11 +8,27 @@ const config = useRuntimeConfig()
 
 const clubId = computed(() => Number(route.query.club) || undefined)
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
+const days = computed(() => (route.query.days === '7' ? 7 : undefined))
+
+function tomskDate(offsetDays = 0): string {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tomsk' })
+  return fmt.format(new Date(Date.now() + offsetDays * 86400000))
+}
+
+const dateFrom = computed(() => (days.value ? tomskDate(0) : undefined))
+const dateTo = computed(() => (days.value ? tomskDate(7) : undefined))
 
 const { data: clubs } = await useFetch<Club[]>('/api/clubs')
 
 const { data: afisha, error } = await useFetch<EventPage>('/api/events', {
-  query: { club_id: clubId, page, size: PAGE_SIZE },
+  query: {
+    club_id: clubId,
+    page,
+    size: PAGE_SIZE,
+    date_from: dateFrom,
+    date_to: dateTo,
+  },
+  watch: [clubId, page, days],
 })
 
 if (error.value) {
@@ -21,10 +37,11 @@ if (error.value) {
 
 const pages = computed(() => Math.ceil((afisha.value?.total ?? 0) / PAGE_SIZE))
 
-function afishaLink(club?: number, toPage = 1) {
+function afishaLink(club?: number, toPage = 1, withDays = days.value) {
   const query: Record<string, string> = {}
   if (club) query.club = String(club)
   if (toPage > 1) query.page = String(toPage)
+  if (withDays) query.days = String(withDays)
   return { path: '/', query }
 }
 
@@ -56,6 +73,23 @@ useSeoMeta({
         :class="{ 'chip--active': club.id === clubId }"
       >
         {{ club.name }}
+      </NuxtLink>
+    </nav>
+
+    <nav class="filters" aria-label="Период">
+      <NuxtLink
+        :to="{ path: '/', query: { ...route.query, days: undefined, page: undefined } }"
+        class="chip"
+        :class="{ 'chip--active': !days }"
+      >
+        Все даты
+      </NuxtLink>
+      <NuxtLink
+        :to="{ path: '/', query: { ...route.query, days: '7', page: undefined } }"
+        class="chip"
+        :class="{ 'chip--active': days === 7 }"
+      >
+        Ближайшие 7 дней
       </NuxtLink>
     </nav>
 

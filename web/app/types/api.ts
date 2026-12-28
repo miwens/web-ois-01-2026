@@ -31,3 +31,10 @@ export interface EventPage {
   page: number
   size: number
 }
+
+export interface Club {
+  id: number
+  name: string
+  slug: string
+  description: string
+}

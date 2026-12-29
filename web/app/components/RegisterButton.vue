@@ -13,6 +13,8 @@ const { data: mine, status, refresh } = await useFetch<{ registrations: MyRegist
   immediate: !!user.value,
 })
 const free = useFreeSeats(() => props.event)
+const statuses = useState<Record<number, string>>('live-status', () => ({}))
+const liveStatus = computed(() => statuses.value[props.event.id] ?? props.event.status)
 const registered = computed(() => mine.value?.registrations.some(r => r.event_id === props.event.id) ?? false)
 
 const pending = ref(false)
@@ -37,17 +39,20 @@ async function act(method: 'POST' | 'DELETE') {
 
 <template>
   <div class="register">
-    <NuxtLink v-if="!user" class="button" :to="{ path: '/login', query: { next: route.fullPath } }">
-      Войти, чтобы записаться
-    </NuxtLink>
-    <button v-else-if="status !== 'success'" class="button" disabled>Проверяем запись…</button>
-    <template v-else-if="registered">
-      <p class="register__status">Вы записаны</p>
-      <button class="button button--ghost" :disabled="pending" @click="act('DELETE')">Отменить запись</button>
+    <template v-if="liveStatus === 'published'">
+      <NuxtLink v-if="!user" class="button" :to="{ path: '/login', query: { next: route.fullPath } }">
+        Войти, чтобы записаться
+      </NuxtLink>
+      <button v-else-if="status !== 'success'" class="button" disabled>Проверяем запись…</button>
+      <template v-else-if="registered">
+        <p class="register__status">Вы записаны</p>
+        <button class="button button--ghost" :disabled="pending" @click="act('DELETE')">Отменить запись</button>
+      </template>
+      <button v-else class="button" :disabled="pending || free <= 0" @click="act('POST')">
+        {{ free > 0 ? 'Записаться' : 'Мест нет' }}
+      </button>
     </template>
-    <button v-else class="button" :disabled="pending || free <= 0" @click="act('POST')">
-      {{ free > 0 ? 'Записаться' : 'Мест нет' }}
-    </button>
+    <p v-else class="register__status">Мероприятие недоступно для записи</p>
     <p v-if="message" class="form__error" role="alert">{{ message }}</p>
   </div>
 </template>

@@ -16,15 +16,22 @@ logger= logging.getLogger("app.live")
 LISTEN_DSN = make_url(DATABASE_URL).set(drivername="postgresql").render_as_string(hide_password=False)
 
 def notify_seats(session: Session, event_id: int) -> None:
-    free = session.scalar(select(FREE_SEATS).where(Event.id == event_id))
-    payload = json.dumps({"event_id": event_id, "free_seats": free})
+    row = session.execute(
+        select(FREE_SEATS, Event.status).where(Event.id == event_id)
+    ).first()
+    if row is None:
+        return
+    free, status_ = row
+    payload = json.dumps({"event_id": event_id, "free_seats": free, "status": status_})
     session.execute(select(func.pg_notify(CHANNEL, payload)))
 
 def seats_snapshot(session: Session) -> list[dict]:
     rows = session.execute(
-        select(Event.id, FREE_SEATS).where(Event.status == "published", Event.starts_at > func.now())
+        select(Event.id, FREE_SEATS, Event.status).where(
+            Event.status == "published", Event.starts_at > func.now()
+        )
     ).all()
-    return [{"event_id": event_id, "free_seats": free} for event_id, free in rows]
+    return [{"event_id": eid, "free_seats": free, "status": status} for eid, free, status in rows]
 
 @dataclass(eq=False)
 class Subscription:
@@ -71,3 +78,35 @@ class SeatsHub:
                 await asyncio.sleep(2)
 
 hub = SeatsHub()
+
+class ViewersHub:
+    def __init__(self) -> None:
+        self._counts: dict[int, int] = {}
+        self._subs: dict[int, set[asyncio.Queue[str]]] = {}
+
+    def viewers(self, event_id: int) -> int:
+        return self._counts.get(event_id, 0)
+
+    def add(self, event_id: int, q: asyncio.Queue[str]) -> None:
+        self._counts[event_id] = self._counts.get(event_id, 0) + 1
+        self._subs.setdefault(event_id, set()).add(q)
+        self._broadcast(event_id)
+
+    def remove(self, event_id: int, q: asyncio.Queue[str]) -> None:
+        if event_id in self._counts:
+            self._counts[event_id] -= 1
+            if self._counts[event_id] <= 0:
+                self._counts.pop(event_id, None)
+        if event_id in self._subs:
+            self._subs[event_id].discard(q)
+        self._broadcast(event_id)
+
+    def _broadcast(self, event_id: int) -> None:
+        payload = json.dumps({"event_id": event_id, "viewers": self.viewers(event_id)})
+        for q in list(self._subs.get(event_id, ())):
+            try:
+                q.put_nowait(payload)
+            except asyncio.QueueFull:
+                pass
+
+viewers_hub = ViewersHub()

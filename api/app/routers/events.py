@@ -11,6 +11,7 @@ from app.auth import CurrentUser,  OptionalUser, can_manage, ensure_can_manage
 from app.db import SessionDep, violated_constraint
 from app.models import FREE_SEATS, Club, Event, Room
 from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
+from app.live import notify_seats
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
 
@@ -158,6 +159,7 @@ def update_event(event_id: int, payload: EventUpdate, user: CurrentUser, session
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, errors) from exc
     check_business_rules(session, checked, event_id=event_id)
     for name, value in checked.items():
+        notify_seats(session, event_id)
         setattr(event, name, value)
     commit_or_409(session)
     return load_for_read(session, event_id)

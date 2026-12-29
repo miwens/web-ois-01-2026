@@ -7,6 +7,8 @@ from app.live import hub
 from app.routers import auth, registrations, catalog, events, me, system, live
 from app.admin import setup_admin
 
+
+
 TAGS = [
     {"name": "Мероприятия", "description": "Афиша: создание, просмотр, изменение и удаление."},
     {"name": "Записи", "description": "Запись студентов на мероприятия."},

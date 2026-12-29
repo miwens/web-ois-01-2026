@@ -12,6 +12,7 @@ from starlette.responses import RedirectResponse
 from wtforms import SelectField
 
 from app.db import SessionLocal, engine
+from app.live import notify_seats
 from app.models import AuthSession, Club, Event, Registration, Room, User
 from app.security import SESSION_TTL, new_session_token, token_digest, verify_password
 
@@ -115,6 +116,7 @@ class EventAdmin(ModelView, model=Event):
                 event = session.get(Event, int(pk))
                 if event is not None and event.status == "pending":
                     event.status = new_status
+                    notify_seats(session, event.id)
                     audit_log.info(
                         "audit action=%s identity=event pk=%s user_id=%s",
                         new_status, pk, get_current_user_id(request),
